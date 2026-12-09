@@ -4,12 +4,16 @@ from psycopg.types.json import Jsonb
 
 from core.errors import DomainError
 from domain.alias_catalog import read_dictionary
+from domain.remediation import JOB_KIND as REMEDIATION_KIND
+from domain.remediation import process_chunk
 from domain.schedule import eligible_sailings
 from domain.travel_contracts import InquiryState
 from domain.understanding import finalize, interpret
 
 
 def run(conn, kind, payload):
+    if kind == REMEDIATION_KIND:
+        return process_chunk(conn, payload["remediation"])
     if kind != "interpret_ferry_question":
         raise DomainError(422, "未知的轮渡查询任务")
     row = conn.execute(

@@ -7,6 +7,8 @@ from domain.periods import parse_service_window
 from domain.text_normalization import normalize
 from domain.travel_contracts import Vehicle
 
+PARSER_VERSION = "clock-cn-2026.12"
+
 _DIRECTION_PREFIX = re.compile(r"(出发到|到达|前往|从|由|到|去|往)$")
 _DEPARTURE_MARKS = {"从", "由"}
 _VEHICLES = {
@@ -54,6 +56,7 @@ def interpret(utterance, service_day, dictionary) -> dict:
         "day": day.isoformat(), "start_minute": start, "end_minute": end,
         "vehicle": next(iter(modes)).value if len(modes) == 1 else Vehicle.WALK.value,
         "input_issues": problems,
+        "parser": PARSER_VERSION,
         "docks": {
             role: {"candidates": codes, "selected": codes[0] if len(codes) == 1 else None}
             for role, codes in candidates.items()

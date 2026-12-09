@@ -18,8 +18,10 @@ _PERIODS = {
 }
 _CLOCK = re.compile(
     r"(?<![0-9])(?P<hour>[0-9]{1,2}|[零一二两三四五六七八九十]{1,3})"
-    r"(?:[:点时](?P<minute>[0-9]{1,2}分?|半)?)(?P<qualifier>之前|以前|之后|以后|前|后)?"
+    r"(?:[:点时](?P<minute>[0-9]{1,2}分?|[一二两三四五]?十[零一二两三四五六七八九]?分?"
+    r"|[零一二两三四五六七八九]{1,2}分|半)?)(?P<qualifier>之前|以前|之后|以后|前|后)?"
 )
+_DANGLING_MINUTE = re.compile(r"[零一二两三四五六七八九十]{1,3}分")
 _NUMBERS = dict(zip("零一二三四五六七八九", range(10))) | {"两": 2}
 
 
@@ -32,6 +34,24 @@ def clock_hour(word: str) -> int:
     tens = _NUMBERS.get(left, 0) if left else 1
     units = _NUMBERS.get(right, -100) if right else 0
     return 10 * tens + units
+
+
+def clock_minute(word: str | None) -> int:
+    if word is None:
+        return 0
+    if word == "半":
+        return 30
+    text = word.rstrip("分")
+    if text.isascii():
+        return int(text)
+    left, ten, right = text.partition("十")
+    if ten:
+        tens = _NUMBERS.get(left, 0) if left else 1
+        units = _NUMBERS.get(right, 0) if right else 0
+        return 10 * tens + units
+    if len(text) == 2:
+        return 10 * _NUMBERS[text[0]] + _NUMBERS[text[1]]
+    return _NUMBERS[text]
 
 
 def parse_service_window(text: str, service_day: date) -> tuple[date, int, int]:
@@ -50,8 +70,9 @@ def parse_service_window(text: str, service_day: date) -> tuple[date, int, int]:
         return day, start, end
     clock = clocks[0]
     hour = clock_hour(clock["hour"])
-    given_minute = clock["minute"]
-    minute = 30 if given_minute == "半" else int((given_minute or "0").rstrip("分"))
+    minute = clock_minute(clock["minute"])
+    if clock["minute"] is None and _DANGLING_MINUTE.match(text, clock.end()):
+        raise ValueError("出发钟点的分钟数无法辨认，请换个说法")
     if hour < 0 or hour > 23 or minute > 59:
         raise ValueError("出发钟点超出 00:00–23:59")
     if 0 < hour < 12 and start >= 660 and hour * 60 + minute < start:

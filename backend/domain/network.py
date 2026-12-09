@@ -3,9 +3,11 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends
+from pydantic import AwareDatetime, BaseModel, Field
 
 from core.access import allow
 from core.db import transaction
+from domain.schedule import apply_capacity_report
 
 router = APIRouter(tags=["Ferry network"])
 
@@ -35,3 +37,33 @@ def sailings(day: date, _user=Depends(allow())):
             (day,),
         ).fetchall()
     return {"day": day, "sailings": rows}
+
+
+class CapacityReport(BaseModel):
+    passenger_space: int = Field(ge=0, le=30000)
+    cycle_space: int = Field(ge=0, le=30000)
+    car_space: int = Field(ge=0, le=30000)
+    recorded_at: AwareDatetime
+
+
+@router.post("/sailings/{code}/capacity")
+def report_capacity(code: str, data: CapacityReport, _user=Depends(allow("operator", "admin"))):
+    with transaction() as conn:
+        spaces = {
+            "passenger_space": data.passenger_space,
+            "cycle_space": data.cycle_space,
+            "car_space": data.car_space,
+        }
+        return apply_capacity_report(conn, code, spaces, data.recorded_at)
+
+
+@router.get("/sailings/{code}/capacity-history")
+def capacity_history(code: str, _user=Depends(allow())):
+    with transaction() as conn:
+        rows = conn.execute(
+            """SELECT id,sailing_code,passenger_space,cycle_space,car_space,
+                      recorded_at,applied,received_at
+               FROM ferry_capacity_reports WHERE sailing_code=%s ORDER BY id""",
+            (code,),
+        ).fetchall()
+    return {"reports": rows}

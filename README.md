@@ -36,9 +36,15 @@ curl http://localhost:18390/health
 
 输入为口语问句、查询基准日和可选线路范围。应用做 NFKC 归一、去空白与词典最长匹配，按“从、由”和“到、去”等方向词填槽。正式码头名称总是可识别，候选词经审批后才进入词典。省略线路范围时，跨范围同名词保留全部候选。`bay` 或 `island` 同时加载本范围与共享词。
 
-“今、明、后天”相对于请求给出的基准日计算。时间槽采用当地时刻表的半开区间，明确钟点匹配一分钟，确认“8点前”时不含 8:00。车辆、时段或日期冲突将要求重新表达。班次结果按发船时间和编号升序，最多 12 项。无论出行方式，班次须有可用乘客位；带自行车或汽车还需对应车位。查询结果仅供咨询，车位数字来自静态演示时刻表。
+“今、明、后天”相对于请求给出的基准日计算。时间槽采用当地时刻表的半开区间，明确钟点匹配一分钟，确认“8点前”时不含 8:00。钟点可写阿拉伯或中文数字，“八点十分”“8:10”“8点10分”“八点一十分”等写法读作同一时刻；分钟无法辨认（如“八点六十五分”）会要求重新表达而不是默读成整点。车辆、时段或日期冲突将要求重新表达。班次结果按发船时间和编号升序，最多 12 项。无论出行方式，班次须有可用乘客位；带自行车或汽车还需对应车位。查询结果仅供咨询，车位数字来自静态演示时刻表。
 
 同一数据可用幂等 seed 重现。澄清沿用原问句的槽位快照，以子问句记录补充选择。用于演示的班次只发布在 2026-12-04。
+
+## 交班补救与留档
+
+- `POST /inquiries/{id}/replies` 在客服把结果报给旅客时留档：答复内容、当时依据（解释与班次快照）和解析版本一并写入 `ferry_inquiry_replies`，只增不改；`GET /inquiries/{id}/replies` 回读。问句原话始终保留在 `ferry_inquiries.utterance`。
+- `POST /remediations` 登记补救单：按受影响的钟点写法（“点/时”后接中文分钟）圈定已登记问句，worker 从原话重算。已报旅客的问句保持原结果不动，旧答复与依据照留；未报旅客的问句就地更新为现行正确班次。`GET /remediations/{id}` 回读全部明细，`GET /remediations/{id}/callbacks` 给出要回电的清单（旧答复与现行班次的对照）。明细以 `(remediation_id, inquiry_id)` 为主键，重跑或断点接续不会重复留答复；`POST /remediations/{id}/resume` 可从断点续跑。三百条问句的重算与回读均在秒级以内。
+- `POST /sailings/{code}/capacity` 录入余位更正：按记录产生时刻生效，晚到的旧记录只留档（`applied=false`）不改写已生效的更正；`GET /sailings/{code}/capacity-history` 查看全部留档记录。
 
 ## 结构与部署
 
@@ -51,7 +57,7 @@ curl http://localhost:18390/health
 
 `docker compose ps` 应显示 gateway、backend、worker、db、redis 健康。调试时可用 `docker compose logs backend worker`。本机开发所需依赖见 `backend/requirements.txt`。Python 3.11.2 环境下，从 `backend/` 运行 `uvicorn main:app --reload`，另行设置可达的 `DATABASE_URL`、`REDIS_URL` 与 `JWT_SECRET`。在 Compose 中，通过 `GATEWAY_PORT`、`BACKEND_PORT`、`DB_PORT` 调整宿主端口，`SEED_DEMO` 控制演示数据自动导入。面向共享环境部署时先修改演示口令、数据库口令和 JWT 密钥。Docker 清理命令为 `docker compose down -v`。
 
-状态约束在 `010_ferry_network.sql`（班次）、`011_dock_alias_review.sql`（别名）、`012_travel_inquiries.sql`（问句）。请求类型见 `domain/alias_routes.py` 与 `domain/travel_contracts.py`，解释出的 `Vehicle` 由 `domain/understanding.py` 传给 `domain/schedule.py`。
+状态约束在 `010_ferry_network.sql`（班次）、`011_dock_alias_review.sql`（别名）、`012_travel_inquiries.sql`（问句）、`013_reply_remediation.sql`（答复留档、补救单、余位更正）。请求类型见 `domain/alias_routes.py` 与 `domain/travel_contracts.py`，解释出的 `Vehicle` 由 `domain/understanding.py` 传给 `domain/schedule.py`。交班补救的端到端校验可用 `docker compose exec backend python -m scripts.verify_shift_handover` 重现。
 
 MIT 许可。详见 [LICENSE](LICENSE)。
 
